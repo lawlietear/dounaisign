@@ -1,5 +1,11 @@
 # 验证记录
 
+## 1.0.7 · 2026-12-01
+
+本版本使用独立localroute通知用例和原完整回归，覆盖通用通知关闭、按钮/链接边界、遮罩与3个上限、原expectedAccount与关闭后重新核验，以及登录/签到不误提交。使用Mac的现有锁定Node/Playwright与系统Chrome，不安装/更换依赖；源文件与发布清单逐项核对。本地模拟的实际结果由发布前完整测试判定。
+
+本版本不包含作者本机ENVIRONMENT/mise/权限检查配置、真实账户、profile或运行数据。Mac已有实际通知关闭证据，Windows x64/PowerShell/真实网站仍须接收方验收；不将本机模拟当作Windows实机验收。发布物为本仓库对应Git提交的完整代码及模型，前一版1.0.6源码保留在Git历史；原生Windows完整运行包回退待验证。
+
 ## 1.0.6 · 2026-11-07
 
 使用现有 mise Node 24.21.0、Mac 模块 Playwright 1.62.1 和系统 Chrome，对干净 1.0.6 发布副本运行完整测试：54 项通过、0 项失败（原 51 项及新增 3 项）。命令为 `mise exec -- node --test --test-concurrency=1 tests/*.test.js`，通过 `NODE_PATH` 复用 Mac 模块依赖，并在测试子进程加载 `commands/release-test-chrome.js`，使用 `DOUNAI_TEST_CHROME_PATH` 指向本机系统 Chrome；未安装依赖。启动前在获准环境确认 GUI 域及 WindowServer。

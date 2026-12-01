@@ -469,22 +469,22 @@ test('login startup uses configured account and package-local profile without cr
     headless: true,
   });
   const launch = {};
-  const calls = { goto: [], evaluates: 0, noticeWaits: 0 };
+  const calls = { goto: [], evaluates: 0, evaluateHandles: 0, handleDisposals: 0, waits: 0 };
+  let fixtureTime = 0;
+  t.mock.method(Date, 'now', () => fixtureTime);
   const page = {
     url() { return PANEL_URL; },
     async title() { return '豆奶用户面板'; },
-    getByRole(role) {
-      assert.equal(role, 'button');
+    async evaluateHandle() {
+      calls.evaluateHandles += 1;
       return {
-        async count() { return 0; },
-        async waitFor({ state }) {
-          calls.noticeWaits += 1;
-          assert.equal(state, 'visible');
-          const error = new Error('Synthetic notice did not appear.');
-          error.name = 'TimeoutError';
-          throw error;
-        },
+        asElement() { return null; },
+        async dispose() { calls.handleDisposals += 1; },
       };
+    },
+    async waitForTimeout(timeoutMs) {
+      calls.waits += 1;
+      fixtureTime += timeoutMs;
     },
     async goto(...args) { calls.goto.push(args); },
     async evaluate(_callback, parameters) {
@@ -515,8 +515,10 @@ test('login startup uses configured account and package-local profile without cr
   assert.equal(launch.options.executablePath, CHROME_EXECUTABLE);
   assert.equal(launch.options.headless, false, 'login is interactive');
   assert.deepEqual(calls.goto, [[PANEL_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }]]);
-  assert.equal(calls.evaluates, 1);
-  assert.equal(calls.noticeWaits, 1);
+  assert.equal(calls.evaluates, 2, 'expectedAccount is checked again after notice handling');
+  assert.ok(calls.waits > 0, 'the login startup mock advances through the no-notice wait');
+  assert.ok(calls.evaluateHandles > 1, 'the notice helper polls until its appearance window ends');
+  assert.equal(calls.handleDisposals, calls.evaluateHandles);
   assert.equal(fs.existsSync(path.join(baseDir, 'profiles')), false, 'mock startup creates no browser profile');
   assert.equal(fs.existsSync(path.join(baseDir, 'data/login-status.json')), true);
   assert.equal(fs.existsSync(path.join(baseDir, 'data/dounai-signin-status.json')), false,

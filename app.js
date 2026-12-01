@@ -41,6 +41,7 @@ async function waitForLogin(page, expectedAccount, timeoutMs = 300000) {
     }
     if (check?.ok) {
       await dismissDounaiNotice(page, { timeoutMs: Math.max(1, deadline - Date.now()) });
+      if (!(await readDounaiAccount(page, expectedAccount)).ok) continue;
       return buildResult('dounai', true, 'logged_in', 'Account confirmed. No sign-in action was performed.');
     }
     if (check?.reason === 'unexpected_page' && check.loggedIn) {

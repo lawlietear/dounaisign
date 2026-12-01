@@ -8,6 +8,7 @@ async function readDounaiState(page, expectedAccount) {
   return page.evaluate((account) => {
     const visible = (el) => Boolean(el && el.getClientRects().length);
     const text = document.body?.innerText || '';
+    if (/检测到签到脚本|今日签到机会已锁定/.test(text)) return 'blocked';
     const captchaVisible = visible(document.querySelector('#checkin-captcha-modal'));
     const loggedIn = account.loggedIn;
     const correctAccount = account.ok;
@@ -36,7 +37,7 @@ async function observeState(page, timeoutMs, waitingStates, expectedAccount) {
   while (true) {
     try {
       state = await readDounaiState(page, expectedAccount);
-      if (['ready_to_sign', 'already_done'].includes(state)) await dismissDounaiNotice(page, { timeoutMs });
+      if (['ready_to_sign', 'already_done'].includes(state) && await dismissDounaiNotice(page, { timeoutMs })) state = await readDounaiState(page, expectedAccount);
     } catch (error) {
       if (!/Execution context was destroyed|Cannot find context/i.test(error.message)) throw error;
       if (Date.now() >= deadline) return state || 'unexpected_response';
@@ -51,6 +52,7 @@ async function observeState(page, timeoutMs, waitingStates, expectedAccount) {
 async function stateResult(state, page, extraDetails = {}, expectedAccount) {
   const messages = {
     already_done: '豆奶页面确认今日已签到。',
+    blocked: '网站已锁定今日签到机会，停止自动尝试。',
     auth_required: '未找到可见的豆奶登录证据；请核对项目专用 Chrome，日常 Chrome 会话不共享。',
     account_mismatch: `未确认预期豆奶账户 ${expectedAccount}，本轮未继续处理。`,
     verification_required: '豆奶需要验证码或安全验证；请使用 --interactive 在窗口中亲自完成。',
@@ -85,7 +87,7 @@ async function runDounaiSignin(page, { expectedAccount, timeoutMs = 30000, inter
       { details: { httpStatus: response.status() } });
     const modal = page.locator('#checkin-captcha-modal');
     let state = await readDounaiState(page, expectedAccount);
-    if (['ready_to_sign', 'already_done'].includes(state)) await dismissDounaiNotice(page, { timeoutMs });
+    if (['ready_to_sign', 'already_done'].includes(state) && await dismissDounaiNotice(page, { timeoutMs })) state = await readDounaiState(page, expectedAccount);
     if (interactive && ['auth_required', 'verification_required'].includes(state) &&
         !(autoCaptcha && state === 'verification_required' && await modal.isVisible())) {
       console.error('请在项目 Chrome 窗口中完成豆奶登录或安全验证，最多等待 5 分钟。程序不会读取密码或自动完成验证码。');
@@ -94,7 +96,7 @@ async function runDounaiSignin(page, { expectedAccount, timeoutMs = 30000, inter
         // Login can land on a different user page before the panel greeting is ready.
         await page.goto(PANEL_URL, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
         state = await readDounaiState(page, expectedAccount);
-        if (['ready_to_sign', 'already_done'].includes(state)) await dismissDounaiNotice(page, { timeoutMs });
+        if (['ready_to_sign', 'already_done'].includes(state) && await dismissDounaiNotice(page, { timeoutMs })) state = await readDounaiState(page, expectedAccount);
       }
     }
     if (autoCaptcha && captchaAttempts.count >= 5 && ['ready_to_sign', 'verification_required'].includes(state)) {
@@ -183,7 +185,7 @@ async function runDounaiSignin(page, { expectedAccount, timeoutMs = 30000, inter
     }
     if (state === 'already_done') return buildResult('dounai', true, 'signed', '豆奶按钮已变为“今日已签到”。',
       Object.keys(diagnosticDetails()).length ? { details: diagnosticDetails() } : {});
-    if (['captcha_rejected', 'auth_required', 'account_mismatch'].includes(state)) return await stateResult(state, page, diagnosticDetails(), expectedAccount);
+    if (['blocked', 'captcha_rejected', 'auth_required', 'account_mismatch'].includes(state)) return await stateResult(state, page, diagnosticDetails(), expectedAccount);
     if (captchaProcessed) return buildResult('dounai', false, 'unconfirmed', '验证码处理后没有明确签到成功标记；未重复提交。',
       Object.keys(diagnosticDetails()).length ? { details: diagnosticDetails() } : {});
     if (captchaFailure?.captchaError === 'account_unconfirmed') {
@@ -201,6 +203,12 @@ async function runDounaiSignin(page, { expectedAccount, timeoutMs = 30000, inter
       Object.keys(diagnosticDetails()).length ? { details: diagnosticDetails() } : {});
   } catch (error) {
     const attempted = pageActionAttempted || captchaProcessed;
+    if (error.code === 'notice_requires_user') {
+      const state = await readDounaiState(page, expectedAccount).catch(() => null);
+      if (state === 'blocked' || (!attempted && ['auth_required', 'account_mismatch', 'verification_required'].includes(state))) return stateResult(state, page, { ...diagnosticDetails(), noticeError: error.code }, expectedAccount);
+      return buildResult('dounai', false, attempted ? 'unconfirmed' : 'unexpected_response', error.message,
+        { details: { ...diagnosticDetails(), noticeError: error.code } });
+    }
     return buildResult('dounai', false, attempted ? 'unconfirmed' : 'network_error',
       attempted ? '签到处理后未能确认结果，请核对页面；未重复提交。' : error.message,
       { details: { ...diagnosticDetails(), executionError: {
