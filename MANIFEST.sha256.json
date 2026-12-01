@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T03:44:35.931Z",
+  "generatedAt": "2026-12-01T03:50:01.191Z",
   "version": "1.0.8",
   "target": "Windows x64",
   "windowsLiveAcceptance": "not_run",
@@ -196,8 +196,8 @@
     },
     {
       "path": "tests/notice.test.js",
-      "sha256": "5a6947fb27d0e17df0ea5b9d47397aa849c3eb4ee74fea97a49589fe573fef65",
-      "sizeBytes": 29335
+      "sha256": "c2bc9860e8a849a3060dc7e7cb122893233eee1828461959b77d1f3a920d2020",
+      "sizeBytes": 29336
     },
     {
       "path": "tests/recognition-reopen.test.js",

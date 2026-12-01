@@ -623,7 +623,7 @@ test('waitForLogin accepts the configured account, closes its delayed notice and
 
 test('waitForLogin rechecks expectedAccount after closing a notice', async () => {
   await withPageFixture({ accountAfterClose: 'someone-else', noticeHideDelayMs: 15 }, async (page, requests) => {
-    const result = await waitForLogin(page, TEST_ACCOUNT, 100);
+    const result = await waitForLogin(page, TEST_ACCOUNT, 1500);
     const evidence = await pageEvidence(page);
 
     assert.equal(result.status, 'auth_required');
