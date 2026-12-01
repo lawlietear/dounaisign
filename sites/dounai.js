@@ -205,6 +205,9 @@ async function runDounaiSignin(page, { expectedAccount, timeoutMs = 30000, inter
     const attempted = pageActionAttempted || captchaProcessed;
     if (error.code === 'notice_requires_user') {
       const state = await readDounaiState(page, expectedAccount).catch(() => null);
+      if (state === 'already_done') return buildResult('dounai', true, attempted ? 'signed' : 'already_done',
+        '豆奶页面已确认今日已签到；另有未关闭的提示弹窗。',
+        { details: { ...diagnosticDetails(), noticeWarning: { code: error.code, message: error.message } } });
       if (state === 'blocked' || (!attempted && ['auth_required', 'account_mismatch', 'verification_required'].includes(state))) return stateResult(state, page, { ...diagnosticDetails(), noticeError: error.code }, expectedAccount);
       return buildResult('dounai', false, attempted ? 'unconfirmed' : 'unexpected_response', error.message,
         { details: { ...diagnosticDetails(), noticeError: error.code } });

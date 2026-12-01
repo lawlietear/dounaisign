@@ -57,6 +57,14 @@ async function dismissDounaiNotice(page, { timeoutMs = 30000 } = {}) {
 }
 
 module.exports = { dismissDounaiNotice };`;
+const SUCCESSFUL_RESULT_MODAL = {
+  resultModal: true,
+  noticeHeading: false,
+  noticeText: '签到成功，奖励265MB、1豆丁，延长1.76小时。',
+  noticeLinks: false,
+  ackButton: false,
+  closeButton: false,
+};
 
 let browserContext;
 let profileDir;
@@ -96,7 +104,8 @@ function escapeHtml(value) {
 }
 
 function buildNoticeMarkup(spec, index) {
-  const id = `notice-${index}`;
+  const id = spec.resultModal ? `result-${index}` : `notice-${index}`;
+  const className = spec.resultModal ? 'modal' : 'overlay';
   const initialStyle = spec.noticeInitiallyHidden ? ' style="display: none;"' : '';
   const heading = spec.noticeHeading === false
     ? ''
@@ -108,7 +117,7 @@ function buildNoticeMarkup(spec, index) {
     ? ''
     : `<button id="${id}-ack" data-notice-control="ack">${escapeHtml(spec.noticeButton ?? '我知道了')}</button>`;
   return [
-    `<div id="${id}" class="overlay" role="dialog" aria-modal="true" data-notice-root="true"${initialStyle}>`,
+    `<div id="${id}" class="${className}" role="dialog" aria-modal="true" data-notice-root="true"${initialStyle}>`,
     '<section class="notice">',
     heading,
     `<p>${escapeHtml(spec.noticeText ?? 'SYNTHETIC fixture announcement. No live account or site data.')}</p>`,
@@ -124,12 +133,15 @@ function buildNoticeMarkup(spec, index) {
 }
 
 function panelHtml(fixture = {}) {
-  const notices = fixture.notice === false ? [] : (fixture.notices || [fixture]);
+  const notices = fixture.noticeAfterCheckin
+    ? [fixture.noticeAfterCheckin]
+    : fixture.notice === false ? [] : (fixture.notices || [fixture]);
   const noticeMarkup = notices.map(buildNoticeMarkup).join('\n');
   const noticeTemplate = noticeMarkup
     ? `<template id="notice-template">${noticeMarkup}</template>`
     : '';
-  const notice = noticeMarkup && fixture.noticeInsertDelayMs === undefined ? noticeMarkup : '';
+  const delayedNotice = fixture.noticeInsertDelayMs !== undefined || Boolean(fixture.noticeAfterCheckin);
+  const notice = noticeMarkup && !delayedNotice ? noticeMarkup : '';
   const hideDelay = fixture.noticeHideDelayMs ?? 120;
   const initialDone = Boolean(fixture.initialDone);
   const accountName = fixture.loggedIn === false ? 'waiting-for-login' : (fixture.accountName ?? TEST_ACCOUNT);
@@ -160,7 +172,7 @@ function panelHtml(fixture = {}) {
     'body { margin: 0; min-height: 100vh; font: 16px -apple-system, sans-serif; }',
     '.synthetic-stamp { padding: 10px 14px; background: #f4e7b4; font-weight: 700; }',
     '#checkin { position: absolute; left: 32px; top: 150px; }',
-    '.overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #0008; }',
+    '.overlay, .modal { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #0008; }',
     fixture.noticePointerEventsNone ? '.overlay { pointer-events: none; }' : '',
     '.notice { width: 340px; padding: 24px; border-radius: 12px; background: white; box-shadow: 0 12px 48px #0005; }',
     '</style></head><body>',
@@ -192,7 +204,7 @@ function panelHtml(fixture = {}) {
       ? ''
       : `  setTimeout(() => { ${fixture.noticeHideMode === 'remove' ? 'root.remove();' : 'root.style.display = "none";'} window.__events.push("notice_hidden"); }, ${hideDelay});`,
     '});',
-    fixture.noticeInsertDelayMs === undefined || fixture.notice === false
+    fixture.noticeInsertDelayMs === undefined || fixture.notice === false || fixture.noticeAfterCheckin
       ? ''
       : 'setTimeout(() => document.body.append(document.querySelector("#notice-template").content.cloneNode(true)), ' + fixture.noticeInsertDelayMs + ');',
     fixture.noticeVisibleDelayMs === undefined || fixture.notice === false
@@ -203,6 +215,9 @@ function panelHtml(fixture = {}) {
     '  const overlay = document.querySelector("[data-notice-root]");',
     '  window.__noticeVisibleAtCheckin = Boolean(overlay && getComputedStyle(overlay).display !== "none");',
     '  event.currentTarget.disabled = true; event.currentTarget.textContent = "今日已签到";',
+    fixture.noticeAfterCheckin
+      ? '  document.body.append(document.querySelector("#notice-template").content.cloneNode(true));'
+      : '',
     '});',
     loginScript,
     '</script></body></html>',
@@ -316,6 +331,57 @@ test('Clash subscription notice closes its original overlay before the one sign-
 
   assert.ok(fs.statSync(SCREENSHOTS.before).size > 0);
   assert.ok(fs.statSync(SCREENSHOTS.after).size > 0);
+});
+
+test('an already-signed account stays successful when an unsafe result modal remains open', async () => {
+  await withPageFixture({ ...SUCCESSFUL_RESULT_MODAL, initialDone: true }, async (page, requests) => {
+    const result = await runDounaiSignin(page, { expectedAccount: TEST_ACCOUNT, timeoutMs: 500 });
+    const evidence = await pageEvidence(page);
+
+    assert.equal(result.ok, true);
+    assert.equal(result.status, 'already_done');
+    assert.equal(result.details.noticeWarning.code, 'notice_requires_user');
+    assert.equal(result.details.noticeError, undefined);
+    assert.equal(evidence.checkinClicks, 0);
+    assert.equal(evidence.noticeCloseClicks, 0);
+    assert.equal(evidence.noticeDisplay[0], 'flex');
+    assertOnlyFixtureServed(requests.servedUrls);
+  });
+});
+
+test('confirmed sign-in stays successful when an unsafe result modal appears after the click', async () => {
+  await withPageFixture({
+    notice: false,
+    noticeAfterCheckin: SUCCESSFUL_RESULT_MODAL,
+  }, async (page, requests) => {
+    const result = await runDounaiSignin(page, { expectedAccount: TEST_ACCOUNT, timeoutMs: 500 });
+    const evidence = await pageEvidence(page);
+
+    assert.equal(result.ok, true);
+    assert.equal(result.status, 'signed');
+    assert.equal(result.details.noticeWarning.code, 'notice_requires_user');
+    assert.equal(result.details.noticeError, undefined);
+    assert.equal(evidence.checkinClicks, 1);
+    assert.equal(evidence.noticeCloseClicks, 0);
+    assert.equal(evidence.noticeDisplay[0], 'flex');
+    assertOnlyFixtureServed(requests.servedUrls);
+  });
+});
+
+test('an unsafe result modal without a confirmed done state cannot report success', async () => {
+  await withPageFixture(SUCCESSFUL_RESULT_MODAL, async (page, requests) => {
+    const result = await runDounaiSignin(page, { expectedAccount: TEST_ACCOUNT, timeoutMs: 500 });
+    const evidence = await pageEvidence(page);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'unexpected_response');
+    assert.equal(result.details.noticeError, 'notice_requires_user');
+    assert.equal(result.details.noticeWarning, undefined);
+    assert.equal(evidence.checkinClicks, 0);
+    assert.equal(evidence.noticeCloseClicks, 0);
+    assert.equal(evidence.noticeDisplay[0], 'flex');
+    assertOnlyFixtureServed(requests.servedUrls);
+  });
 });
 
 test('already-signed state closes the notice and makes no sign-in click', async () => {
