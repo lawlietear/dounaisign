@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T13:49:28.154Z",
+  "generatedAt": "2026-12-02T15:48:54.951Z",
   "version": "1.0.9",
   "target": "Windows x64",
   "windowsLiveAcceptance": "not_run",
@@ -21,8 +21,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "1505abd98c7719dd20f8703939dcae16eccdda4a93769d2e6cb2ba3b8b3cdcc2",
-      "sizeBytes": 4268
+      "sha256": "efb45add2c3b77b8178578dd0025f5c2a102d98ae19f119013c247032c39e452",
+      "sizeBytes": 4269
     },
     {
       "path": "GITHUB_UPDATES.md",
@@ -41,8 +41,8 @@
     },
     {
       "path": "VERIFICATION.md",
-      "sha256": "c4f76bd601549e6d6ec6c0180c1ba8a9aca1f4288ab15f9e6f05c1595ef9c1b6",
-      "sizeBytes": 12443
+      "sha256": "bd841c1b1faf13b9ae34856a870dce0d02fd499f6783775aa967849b3a02997f",
+      "sizeBytes": 12402
     },
     {
       "path": "WINDOWS_AGENT_PROMPT.txt",
