@@ -2,10 +2,11 @@ const { buildResult } = require('../lib/result');
 const { PANEL_URL, readDounaiAccount } = require('../lib/dounai-account');
 const captcha = require('./dounai-captcha');
 const { dismissDounaiNotice } = require('../lib/dounai-notice');
+const { DONE_BUTTON_SELECTOR, DONE_BUTTON_TEXT } = require('../lib/dounai-diagnostics');
 
 async function readDounaiState(page, expectedAccount) {
   const accountCheck = await readDounaiAccount(page, expectedAccount);
-  return page.evaluate((account) => {
+  return page.evaluate(({ account, doneSelector, doneText }) => {
     const visible = (el) => Boolean(el && el.getClientRects().length);
     const text = document.body?.innerText || '';
     if (/检测到签到脚本|今日签到机会已锁定/.test(text)) return 'blocked';
@@ -14,8 +15,10 @@ async function readDounaiState(page, expectedAccount) {
     const correctAccount = account.ok;
     if (captchaVisible && !loggedIn) return 'auth_required';
     if (captchaVisible && !correctAccount) return 'account_mismatch';
-    const done = [...document.querySelectorAll('button')].some((el) =>
-      visible(el) && el.disabled && el.textContent.includes('今日已签到'));
+    const doneButtons = [...document.querySelectorAll(doneSelector)].filter(el =>
+      visible(el) && !['hidden', 'collapse'].includes(getComputedStyle(el).visibility));
+    const done = doneButtons.length === 1 && doneButtons[0].disabled &&
+      doneText.test(doneButtons[0].innerText.trim());
     if (loggedIn && correctAccount && done) return 'already_done';
     const captchaError = document.querySelector('#checkin-captcha-err')?.textContent || '';
     if (captchaVisible && /错误|失败|不正确|不匹配|过期|无效|限制|incorrect|invalid|expired|failed|error/i.test(captchaError)) {
@@ -28,7 +31,7 @@ async function readDounaiState(page, expectedAccount) {
     if (!correctAccount) return 'account_mismatch';
     const button = document.querySelector('#checkin');
     return visible(button) && !button.disabled ? 'ready_to_sign' : 'unexpected_response';
-  }, accountCheck);
+  }, { account: accountCheck, doneSelector: DONE_BUTTON_SELECTOR, doneText: DONE_BUTTON_TEXT });
 }
 
 async function observeState(page, timeoutMs, waitingStates, expectedAccount) {

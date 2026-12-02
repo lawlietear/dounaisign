@@ -10,7 +10,8 @@ const { findChrome } = require('../lib/config');
 const { PANEL_URL } = require('../lib/dounai-account');
 const { dismissDounaiNotice } = require('../lib/dounai-notice');
 const { waitForLogin } = require('../app');
-const { runDounaiSignin } = require('../sites/dounai');
+const { runDounaiSignin, readDounaiState } = require('../sites/dounai');
+const { captureSuccessEvidence } = require('../lib/dounai-diagnostics');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const TASK_DIR = process.env.DOUNAI_NOTICE_TEST_TASK_DIR ||
@@ -381,6 +382,56 @@ test('an unsafe result modal without a confirmed done state cannot report succes
     assert.equal(evidence.noticeCloseClicks, 0);
     assert.equal(evidence.noticeDisplay[0], 'flex');
     assertOnlyFixtureServed(requests.servedUrls);
+  });
+});
+
+test('completion evidence recognizes the real footer button but rejects unrelated, hidden, ambiguous and nonexact markers', async () => {
+  await withPageFixture({ notice: false, initialDone: true }, async (page, requests) => {
+    await page.goto(PANEL_URL);
+    assert.equal(await readDounaiState(page, TEST_ACCOUNT), 'already_done');
+    await page.locator('#checkin').evaluate(el => { el.outerHTML = '<div class="checkin-footer-bar"><button class="checkin-action-btn checkin-action-disabled" disabled><i class="icon">check_circle</i> 今日已签到</button></div>'; });
+    assert.equal(await readDounaiState(page, TEST_ACCOUNT), 'already_done');
+    const footer = page.locator('.checkin-footer-bar');
+    await footer.evaluate(el => { el.insertAdjacentHTML('afterend', '<button disabled>今日已签到</button>'); el.style.visibility = 'hidden'; });
+    assert.equal(await readDounaiState(page, TEST_ACCOUNT), 'unexpected_response');
+    await footer.evaluate(el => { el.style.visibility = 'visible'; el.firstElementChild.textContent = '尚未今日已签到'; });
+    assert.equal(await readDounaiState(page, TEST_ACCOUNT), 'unexpected_response');
+    await footer.evaluate(el => { el.firstElementChild.textContent = '今日已签到'; el.append(el.firstElementChild.cloneNode(true)); });
+    assert.equal(await readDounaiState(page, TEST_ACCOUNT), 'unexpected_response');
+    assert.equal((await pageEvidence(page)).checkinClicks, 0);
+    assertOnlyFixtureServed(requests.servedUrls);
+  });
+});
+
+test('completion evidence captures readable notice context or the button and retains a screenshot failure warning', async () => {
+  await withPageFixture({ ...SUCCESSFUL_RESULT_MODAL, initialDone: true }, async (page, requests) => {
+    await page.goto(PANEL_URL);
+    const baseDir = fs.mkdtempSync(path.join(TASK_DIR, 'success-evidence-'));
+    try {
+      const capture = noticeWarning => captureSuccessEvidence(page, { baseDir, date: '2026-12-02', noticeWarning });
+      const context = await capture(true);
+      assert.equal(context.screenshotKind, 'notice_context');
+      assert.equal(context.completionEvidence.text, '今日已签到');
+      assert.equal(context.completionEvidence.disabled, true);
+      const contextImage = fs.readFileSync(path.join(baseDir, context.screenshot));
+      assert.equal(contextImage.readUInt32BE(16), page.viewportSize().width);
+      assert.equal(contextImage.readUInt32BE(20), page.viewportSize().height);
+      assert.equal((await pageEvidence(page)).noticeCloseClicks, 0);
+      await page.locator('[data-notice-root]').evaluate(el => { el.style.display = 'none'; }); // Simulate a later clear page in the local fixture.
+      const button = await capture(false);
+      assert.equal(button.screenshotKind, 'checkin_button');
+      const buttonImage = fs.readFileSync(path.join(baseDir, button.screenshot));
+      assert.ok(buttonImage.readUInt32BE(16) < contextImage.readUInt32BE(16));
+      const screenshot = page.screenshot;
+      page.screenshot = async () => { throw new Error('fixture screenshot failure'); };
+      const failed = await capture(true);
+      page.screenshot = screenshot;
+      assert.equal(failed.completionEvidence.disabled, true);
+      assert.ok(failed.screenshotWarning);
+      assert.equal(failed.screenshot, undefined);
+      assert.equal((await pageEvidence(page)).checkinClicks, 0);
+      assertOnlyFixtureServed(requests.servedUrls);
+    } finally { fs.rmSync(baseDir, { recursive: true, force: true }); }
   });
 });
 

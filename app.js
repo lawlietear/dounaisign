@@ -9,7 +9,7 @@ const { appendLog } = require('./lib/logging');
 const { PANEL_URL, readDounaiAccount } = require('./lib/dounai-account');
 const { runDounaiSignin } = require('./sites/dounai');
 const { dismissDounaiNotice } = require('./lib/dounai-notice');
-const { evidencePaths, captureCaptchaEvidence, captureFailureEvidence } = require('./lib/dounai-diagnostics');
+const { evidencePaths, captureCaptchaEvidence, captureFailureEvidence, captureSuccessEvidence } = require('./lib/dounai-diagnostics');
 const { runWithRetry } = require('./lib/dounai-retry');
 
 function shanghaiDate(timestamp) {
@@ -89,12 +89,8 @@ async function runBrowserAttempt({ command, baseDir, chromium, interactive, auto
             } } });
         }
         if (command === 'signin' && outcome.ok) {
-          const screenshot = `data/dounai-signin-${shanghaiDate(new Date())}.png`;
-          fs.mkdirSync(path.join(baseDir, 'data'), { recursive: true });
-          try {
-            await page.getByRole('button', { name: /今日已签到/ }).screenshot({ path: path.join(baseDir, screenshot) });
-            outcome.screenshot = screenshot;
-          } catch { outcome.screenshotWarning = 'Confirmed signed state, but screenshot could not be saved.'; }
+          Object.assign(outcome, await captureSuccessEvidence(page, { baseDir, date: shanghaiDate(new Date()),
+            noticeWarning: outcome.details?.noticeWarning }));
         } else if (!outcome.ok) {
           outcome.details = { ...outcome.details,
             diagnostics: await captureFailureEvidence(page, { baseDir, attemptId }) };
